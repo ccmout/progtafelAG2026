@@ -24,7 +24,8 @@ fnFitLC <- function(mDxt, mExt, w_C, vX, vY, dRelTol=1E-18, iStep=2) {
 	iYears <- length(vY)	# number of years
 
 	# Give initial estimates for vAlpha(x), vBeta(x) and vKappa(t) 
-	vAlpha <- rowMeans(log(mMxt))         # Row average of log(mMxt) as starting point
+	vAlpha <- rowMeans(log(mMxt[,(names(w_C[w_C!=0]))]))         # Row average of log(mMxt) as starting point
+	# vAlpha <- rowMeans(log(mMxt))         # Row average of log(mMxt) as starting point
 	vBeta  <- rep(1/iAges, iAges)         # 1/number of ages is starting point (rep --> starting point for every age)
 	vKappa <- (iYears:1)-(iYears+1)/2     # vector iYears - average iyears  as starting point (creating for instance 3,2,1,0,-1,-2,-3)
 
@@ -51,24 +52,23 @@ fnFitLC <- function(mDxt, mExt, w_C, vX, vY, dRelTol=1E-18, iStep=2) {
 
 		# Stage 2 optimise over vKappa(t)
 		for (i in 1:iYears) {
-			ifelse(w_C[i] > 0, {
+			if(w_C[i] == 0) vKappa[i] <- 0 else {
 		    k1 <- vKappa[i];  
 			  k0 <- k1 - 1 # Starting condition
 			  while(abs(k1-k0) > 0.1) {  
 				  k0 <- k1; 
-				  k1 <- k0 - (sum( (exp(vAlpha + vBeta * k0) * vBeta * mExt[, i])) - sum(mDxt[, i] * vBeta)) /
-				  sum( (exp(vAlpha + vBeta * k0) * vBeta^2 * mExt[, i]) )
-				  # k1 <- k0 - (sum( (exp(vAlpha + vBeta * k0) * vBeta * mExt[, i]*w_C[i])) - sum(mDxt[, i]*w_C[i] * vBeta)) / 
-				  #   sum( (exp(vAlpha + vBeta * k0) * vBeta^2 * mExt[, i]*w_C[i]) )
+				  # k1 <- k0 - (sum( (exp(vAlpha + vBeta * k0) * vBeta * mExt[, i])) - sum(mDxt[, i] * vBeta)) /
+				  # sum( (exp(vAlpha + vBeta * k0) * vBeta^2 * mExt[, i]) )
+				  k1 <- k0 - (sum( (exp(vAlpha + vBeta * k0) * vBeta * mExt[, i]*w_C[i])) - sum(mDxt[, i]*w_C[i] * vBeta)) /
+				    sum( (exp(vAlpha + vBeta * k0) * vBeta^2 * mExt[, i]*w_C[i]) )
 			  }
 			  vKappa[i] <- k1
-			}, 
-			{vKappa[i] <- 0})
+			}
 		}
 
 		# Now apply the constraints
     # const.kappa	<- ifelse(iStep==1, vKappa[1], mean(vKappa))
-		const.kappa	<- ifelse(iStep == 1, vKappa[1], sum(vKappa) / sum(w_C > 0))
+		const.kappa	<- ifelse(iStep == 1, vKappa[1], sum(vKappa) / length(w_C[w_C > 0]))
 		# const.beta	<- sqrt(sum(vBeta^2))
 		const.beta	<- sum(vBeta)
 		vKappa	<- const.beta*(ifelse(w_C > 0, vKappa-const.kappa, 0))        # Ensures that kappas sum to 0
@@ -79,10 +79,12 @@ fnFitLC <- function(mDxt, mExt, w_C, vX, vY, dRelTol=1E-18, iStep=2) {
 		for(j in 1:iAges) vAlpha[j] <- log(sum(mDxt[j, ]*w_C)) - log(sum(mExt[j, ]*w_C*exp(vBeta[j]*vKappa)))
 		# for(j in 1:iAges) vAlpha[j] <- log(sum(mDxt[j, ])) - log(sum(mExt[j, ]*exp(vBeta[j]*vKappa)))
 		for(i in 1:iYears) mMxt[, i] <-  w_C[i] * exp(vAlpha + vBeta * vKappa[i])
+		mMxt[mMxt == 0] <- NaN
 		# for(i in 1:iYears) mMxt[, i] <- exp(vAlpha + vBeta * vKappa[i])
 
 		# dL1 <- sum( mDxt*log(mExt*mMxt) - mExt*mMxt - lgamma(mDxt+1) )
 		dL1 <- sum( t(t(mDxt)*w_C)*log(mExt*mMxt) - t(t(mExt)*w_C)*mMxt - t(t(lgamma(mDxt+1))*w_C), na.rm = TRUE )
+
 	}		 # end while loop
 	dimnames(mMxt) <- list(Age=vX, Year=vY)
 	list(alpha=as.numeric(vAlpha), beta=vBeta, kappa=vKappa, ages=vX, years=vY, mxt=mMxt) #output 
@@ -103,7 +105,7 @@ fnFitAG2020 <- function(lData_EU, lData_NL, w_EU, w_NL, vX, vY_EU, vY_NL, parRes
 	for( gender in c("M", "F") ) {	
 		if( max(vY_NL) > max(vY_EU) ) { 
 			objM1_EU[[gender]]$kappa_old  <- objM1_EU[[gender]]$kappa
-			dDrift <- mean(diff(objM1_EU[[gender]]$kappa[!(objM1_EU[[gender]]$kappa==0)]))
+			dDrift <- mean(diff(objM1_EU[[gender]]$kappa[!(objM1_EU[[gender]]$kappa==0)]) / diff(as.integer(names(w_EU[w_EU != 0]))))
 			# dDrift <- mean( diff( objM1_EU[[gender]]$kappa ) )
 			objM1_EU[[gender]]$kappa <- c(objM1_EU[[gender]]$kappa, tail(objM1_EU[[gender]]$kappa,1) + dDrift * 1:(max(vY_NL)-max(vY_EU)) )
 			names(objM1_EU[[gender]]$kappa) <- min(vY_EU):max(vY_NL)
@@ -124,7 +126,7 @@ fnFitAG2020 <- function(lData_EU, lData_NL, w_EU, w_NL, vX, vY_EU, vY_NL, parRes
 		# mExt_adj <- lData_NL[[gender]]$Ext * mxt[ , as.character(vY_NL)]
 	  mExt_adj <- lData_NL[[gender]]$Ext * mxt[, as.character(vY_NL)]
 		# objM1M1_NL[[gender]] <- fnFitLC(mDxt=lData_NL[[gender]]$Dxt, mExt=mExt_adj, vX=vX, vY=vY_NL, dRelTol=dRelTol, iStep=2)
-		objM1M1_NL[[gender]] <- fnFitLC(mDxt=lData_NL[[gender]]$Dxt, mExt=mExt_adj, w_NL, vX=vX, vY=vY_NL, dRelTol=dRelTol, iStep=2)
+    objM1M1_NL[[gender]] <- fnFitLC(mDxt=lData_NL[[gender]]$Dxt, mExt=mExt_adj, w_NL, vX=vX, vY=vY_NL, dRelTol=dRelTol, iStep=2)
 	}
 
 	# Define output variables
@@ -898,7 +900,7 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
   mRho  <- objTS$Rho
   vDrift <- objTS$Drift
   vMR    <- c(1, 1, objTS$MR)
-  
+ 
   # Simulate the time series
   vY_NL <- objAG[[1]]$vY_NL
   vY_EU <- objAG[[1]]$vY_EU
@@ -907,14 +909,22 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
   mTS_BE <- matrix(data=0, nrow=4, ncol=iT_his + iT_fut, dimnames=list(TS=c("EU-M", "EU-F", "NL-M", "NL-F"), Year=seq(from=vY_EU[1], by=1, length.out=iT_his+iT_fut)))
   
   # First populate historical kappas
-  mTS_BE["EU-M", as.character(vY_EU)] <- tail(objAG[["M"]]$vK, iT_his)
-  mTS_BE["EU-F", as.character(vY_EU)] <- tail(objAG[["F"]]$vK, iT_his)
+  mTS_BE["EU-M", as.character(vY_EU)] <- head(objAG[["M"]]$vK, iT_his)   # tail(objAG[["M"]]$vK, iT_his)
+  mTS_BE["EU-F", as.character(vY_EU)] <- head(objAG[["F"]]$vK, iT_his)   # tail(objAG[["F"]]$vK, iT_his)
   mTS_BE["NL-M", as.character(vY_NL)] <- tail(objAG[["M"]]$vKappa, iT_his)
   mTS_BE["NL-F", as.character(vY_NL)] <- tail(objAG[["F"]]$vKappa, iT_his)
-  
+
+  # Extend kappa with ML kappa's if available
+  if( max(vY_NL) > max(vY_EU) ) { 
+    mTS_BE["EU-M", as.character(max(vY_EU) + 1)] <- objAG[["M"]]$vK[iT_his + 1]
+    mTS_BE["EU-F", as.character(max(vY_EU) + 1)] <- objAG[["F"]]$vK[iT_his + 1]
+    # mTS_BE["EU-M", as.character(max(vY_EU) + 1)] <- mTS_BE["EU-M", as.character(max(vY_EU))] + vDrift[1]
+    # mTS_BE["EU-F", as.character(max(vY_EU) + 1)] <- mTS_BE["EU-F", as.character(max(vY_EU))] + vDrift[2]
+  }
+
   # Now create forecasts, but loop over the years instead of over simulations
-  for(i in 1:iT_fut) {
-    mTS_BE[ , iT_his + i] <- vDrift + vMR * mTS_BE[ , iT_his + i - 1] 
+  for(i in 1:iT_fut - 1) {
+    mTS_BE[ , iT_his + i + 1] <- vDrift + vMR * mTS_BE[ , iT_his + i] 
   }
   
   # Reconstruct mortality rates
@@ -932,7 +942,7 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
     vB <- objAG[[g]]$vB
     vAlpha <- objAG[[g]]$vAlpha
     vBeta <- objAG[[g]]$vBeta
-    
+   
     # Bepaal sterfte intensiteiten t/m leeftijd 90 door geschatte paramters toe te passen voor EU en NL
     # Define output object
     mMu_EU_tx <- mMu_NL_tx <- matrix(data=0, nrow=iT_his+iT_fut, ncol=iX_compl)
@@ -940,7 +950,7 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
     for(i in 1:(iT_his+iT_fut)) {
       for(j in 1:iX_cal) {
         mMu_EU_tx[i, j] <- exp( vA[j] + vB[j] * mTS_BE[g, i] )
-        if(i >= iT_his_diff){
+        if(i > iT_his_diff){
           mMu_NL_tx[i, j] <- exp( vA[j] + vB[j] * mTS_BE[g, i] + vAlpha[j] + vBeta[j] * mTS_BE[2+g, i] )
         }
       }
@@ -960,13 +970,13 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
     for (i in x_kannisto) { vB_extrap[i+1] <- B_lm$coefficients[1] + B_lm$coefficients[2]*i }
     vB_extrap <- exp(vB_extrap)
 	  vB_extrap[1:91] <- vB #niet per se nodig. heb gecheckt of er niets veranderd op 15 significante cijfers bij log en exp transformatie
-    
+   
     # Pas eerst "gewoon" Kannisto toe over de geschatte Europese sterfte intensiteiten
     mMu_EU_tx[ , iX_cal + 1:iX_kan] <- ApplyKannisto_mtx(mtx=mMu_EU_tx[ , 1:iX_cal], ages=vX, kannisto_nages=iX_kan, kannisto_nobs=11)
     # Stel A voor leeftijden 91 t/m 120 gelijk aan de log sterfte intensiteit van de laatste steekproefperiode
     vA_extrap <- rep(NA,iX_cal+iX_kan)
     vA_extrap[vX+1] <- vA
-    vA_extrap[x_kannisto+1] <- log(mMu_EU_tx[length(vY_EU), x_kannisto+1]) - vB_extrap[x_kannisto+1] * mTS_BE[g,length(vY_EU)]
+    vA_extrap[x_kannisto+1] <- log(mMu_EU_tx[length(vY_EU)+(max(vY_NL)-max(vY_EU)), x_kannisto+1]) - vB_extrap[x_kannisto+1] * mTS_BE[g,length(vY_EU)+(max(vY_NL)-max(vY_EU))]
     vA_extrap <- pmin(0,vA_extrap) #alleen nodig voor leeftijden > 120
     
     ####################################################################
@@ -976,7 +986,7 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
     for (i in x_kannisto) { vAlpha_extrap[i+1] <- vAlpha_extrap[i] - (tail(vAlpha,1) / (kannisto_nages)) }
 
     # Pas eerst "gewoon" Kannisto toe over de geschatte Europese sterfte intensiteiten
-    mMu_NL_tx[(iT_his_diff:nrow(mMu_NL_tx)), (iX_cal+1:iX_kan)] <- ApplyKannisto_mtx(mtx=mMu_NL_tx[(iT_his_diff:nrow(mMu_NL_tx)), 1:iX_cal], ages=vX, kannisto_nages=iX_kan, kannisto_nobs=11)
+    mMu_NL_tx[((1+iT_his_diff):nrow(mMu_NL_tx)), (iX_cal+1:iX_kan)] <- ApplyKannisto_mtx(mtx=mMu_NL_tx[((1+iT_his_diff):nrow(mMu_NL_tx)), 1:iX_cal], ages=vX, kannisto_nages=iX_kan, kannisto_nobs=11)
     # Bepaal het verschil tussen de NL en EU sterfte intensiteiten
     mMu_NL_tx_diff <- mMu_NL_tx / mMu_EU_tx[(dim(mMu_EU_tx)[1]-dim(mMu_NL_tx)[1]+1):(dim(mMu_EU_tx)[1]),]
     # Bepaal beta door voor de laatste steekproefperiode de geextrapoleerde alpha af te halen van log(Mu) en te delen door kappa
@@ -991,9 +1001,9 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
 	  #vBeta_extrap <- (log(mMu_NL_tx_diff[length(vY_EU),]) - vAlpha_extrap)/mTS_BE[2+g,length(vY_EU)]
 
 	  vA_extrap <- signif(vA_extrap,15)
-      vB_extrap <- signif(vB_extrap,15)
-      vAlpha_extrap <- signif(vAlpha_extrap,15)
-      vBeta_extrap <- signif(vBeta_extrap,15)
+    vB_extrap <- signif(vB_extrap,15)
+    vAlpha_extrap <- signif(vAlpha_extrap,15)
+    vBeta_extrap <- signif(vBeta_extrap,15)
 	
     ####################################################################
     # Bepaal de sterfte intensiteiten voor leeftijden 91 t/m 120 o.b.v. de doorgetrokken A, B, alpha en beta (_extrap) voor alle jaren 
@@ -1001,22 +1011,22 @@ fnProjectAG_BE_all_alternatiefB_HellingEnConstante <- function(objAG, iT_fut=20)
     for(i in 1:(iT_his+iT_fut)) {
       for(j in x_kannisto+1) {
         mMu_EU_tx[i, j] <- exp( vA_extrap[j] + vB_extrap[j] * mTS_BE[g, i] )
-        if(i >= iT_his_diff){
+        if(i > iT_his_diff){
           mMu_NL_tx[i, j] <- exp( vA_extrap[j] + vB_extrap[j] * mTS_BE[g, i] + vAlpha_extrap[j] + vBeta_extrap[j] * mTS_BE[2+g, i] )
         }
       }
     }
-    
+     
     # Kort de Nederlandse sterfte intensiteiten in (starten bij 1983)
-    mMu_NL_tx <- mMu_NL_tx[iT_his_diff:nrow(mMu_NL_tx),]
+    mMu_NL_tx <- mMu_NL_tx[(iT_his_diff+1):nrow(mMu_NL_tx),]
     
     ####################################################################
-    
+ 
     #Translate mtx to qtx
     lQg_EU_tx[[vG[g]]] <- signif(1 - exp( - mMu_EU_tx ), digits = 15)
     lQg_NL_tx[[vG[g]]] <- signif(1 - exp( - mMu_NL_tx ), digits = 15)
     dimnames(lQg_EU_tx[[vG[g]]]) <- list(Year=seq(from=vY_EU[1], by=1, length.out=iT_his+iT_fut), Age=0:120)
-    dimnames(lQg_NL_tx[[vG[g]]]) <- list(Year=seq(from=vY_NL[1], by=1, length.out=iT_his+iT_fut-iT_his_diff+1), Age=0:120)
+    dimnames(lQg_NL_tx[[vG[g]]]) <- list(Year=seq(from=vY_NL[1], by=1, length.out=iT_his+iT_fut-iT_his_diff), Age=0:120)
     
     #Replace alpha and beta parameters with extrapolated ones
     objAG[[g]]$vA <- vA_extrap

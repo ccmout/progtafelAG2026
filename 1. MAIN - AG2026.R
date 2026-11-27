@@ -93,7 +93,11 @@
   # run_folder <- here("Runs", "Raymond validatie", runname)
   timestamp <- date()
   run_folder <- here("Runs", "deelopdracht_1c. excl UK, excl startpunt, excl Covid", timestamp)
-  runname <- "EU23NL24_zonderUK"
+  # run_folder <- here("Runs", "deelopdracht_1b. excl UK, excl startpunt, excl Covid", timestamp)
+  # run_folder <- here("Runs", "deelopdracht_1a. excl UK, excl startpunt, excl Covid", timestamp)
+  runname <- MorTable_inp
+  # runname <- "EU23NL24_zonderUK"
+  # runname <- "EU19NL19_zonderUK"
   if(!dir.exists(run_folder)) dir.create(run_folder, recursive=TRUE)
 
   # Kannisto
